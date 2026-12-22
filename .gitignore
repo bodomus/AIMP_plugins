@@ -1,0 +1,40 @@
+## .NET / Visual Studio
+bin/
+obj/
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.cache
+*.rsuser
+*.DotSettings.user
+TestResults/
+[Bb]uild[Ll]og.*
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+
+## NuGet & local package caches
+.packages/
+packages/
+*.nupkg
+*.snupkg
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+## Packaged plugin builds & logs
+dist/
+*.log
+*.tmp
+*.bak
+
+## OS generated files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store

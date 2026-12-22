@@ -58,4 +58,14 @@ public sealed class LocalAdbPathExtractorTests
         Assert.Contains(".flac", exts);
         Assert.Contains(".customaudio", exts);
     }
+
+    [Fact]
+    public void IsSupportedAudioFile_RejectsNonAudioAndAcceptsCueSubtrack()
+    {
+        Assert.True(LocalAdbPathExtractor.IsSupportedAudioFile(@"D:\Music\track.flac"));
+        Assert.True(LocalAdbPathExtractor.IsSupportedAudioFile(@"D:\Music\album.cue:01"));
+        Assert.False(LocalAdbPathExtractor.IsSupportedAudioFile(@"D:\Music\cover.jpg"));
+        Assert.False(LocalAdbPathExtractor.IsSupportedAudioFile(@"D:\Music\video.mp4"));
+        Assert.False(LocalAdbPathExtractor.IsSupportedAudioFile(@"D:\Music\Folder"));
+    }
 }

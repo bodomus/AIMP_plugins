@@ -128,21 +128,10 @@ public sealed class LibraryTreeNode : INotifyPropertyChanged
 
     /// <summary>
     /// Возвращает все выбранные пути аудиофайлов из данного узла и его дочерних узлов.
-    /// Если папка выбрана и не содержит дочерних файлов, возвращает путь самой папки.
     /// </summary>
     public IEnumerable<string> GetSelectedPaths()
     {
         if (!IsFolder)
-        {
-            if (IsChecked == true)
-            {
-                yield return FullPath;
-            }
-
-            yield break;
-        }
-
-        if (Children.Count == 0)
         {
             if (IsChecked == true)
             {

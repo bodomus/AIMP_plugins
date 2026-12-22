@@ -142,7 +142,7 @@ public sealed class DateLibraryFilterService
                 }
             }
 
-            if (!folderMatchedByDate && matchedChildren.Count == 0)
+            if (matchedChildren.Count == 0)
             {
                 continue;
             }

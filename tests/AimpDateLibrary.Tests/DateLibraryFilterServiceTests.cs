@@ -167,4 +167,23 @@ public sealed class DateLibraryFilterServiceTests
         var child = Assert.Single(folder.Children);
         Assert.Equal(@"D:\Music\Live\concert.cue", child.FullPath);
     }
+
+    [Fact]
+    public void FilterByDate_FolderMatchedByDateWithNoExistingFiles_DoesNotEmitEmptyFolder()
+    {
+        var fs = new FakeFileSystem();
+        var target = new DateTime(2026, 12, 22);
+        var older = new DateTime(2024, 1, 1);
+
+        fs.Directories[@"D:\Music\EmptyNow"] = (target, older);
+
+        var service = new DateLibraryFilterService(fs);
+        var result = service.FilterByDate(
+            new[] { @"D:\Music\EmptyNow\missing.mp3" },
+            target,
+            DateFilterMode.LastWriteTime);
+
+        Assert.Empty(result.RootFolders);
+        Assert.Equal(0, result.MatchedFilesCount);
+    }
 }

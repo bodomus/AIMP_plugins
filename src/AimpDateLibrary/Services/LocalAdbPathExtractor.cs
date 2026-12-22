@@ -11,15 +11,17 @@ namespace AimpDateLibrary.Services;
 /// </summary>
 public static class LocalAdbPathExtractor
 {
-    public static readonly IReadOnlyCollection<string> DefaultAudioExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> DefaultAudioExtensionSet = new(StringComparer.OrdinalIgnoreCase)
     {
         ".mp3", ".flac", ".wav", ".ogg", ".oga", ".opus", ".m4a", ".m4b", ".aac",
         ".wma", ".ape", ".wv", ".alac", ".aiff", ".aif", ".aifc", ".mpc", ".mp+",
-        ".mpp", ".tta", ".ac3", ".dts", ".dsf", ".dff", ".mka", ".mp4", ".mp2",
+        ".mpp", ".tta", ".ac3", ".dts", ".dsf", ".dff", ".mka", ".mp2",
         ".mp1", ".mid", ".midi", ".rmi", ".kar", ".mod", ".xm", ".it", ".s3m",
         ".mtm", ".umx", ".mo3", ".tak", ".ofr", ".ofs", ".spx", ".caf", ".amr",
-        ".cue", ".cda", ".webm"
+        ".cue", ".cda"
     };
+
+    public static readonly IReadOnlyCollection<string> DefaultAudioExtensions = DefaultAudioExtensionSet;
 
     private static readonly HashSet<char> InvalidPathChars = new(new[]
     {
@@ -121,6 +123,46 @@ public static class LocalAdbPathExtractor
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Проверяет, имеет ли путь к файлу допустимое аудио-расширение (учитывая суффикс CUE-субтрека).
+    /// </summary>
+    public static bool IsSupportedAudioFile(string? path, ISet<string>? allowedExtensions = null)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        string candidate = path!.Trim();
+        int secondColon = candidate.IndexOf(':', Math.Min(2, candidate.Length));
+        if (secondColon > 1)
+        {
+            candidate = candidate.Substring(0, secondColon);
+        }
+
+        string ext;
+        try
+        {
+            ext = Path.GetExtension(candidate);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (string.IsNullOrEmpty(ext))
+        {
+            return false;
+        }
+
+        if (allowedExtensions is { Count: > 0 })
+        {
+            return allowedExtensions.Contains(ext);
+        }
+
+        return DefaultAudioExtensionSet.Contains(ext);
     }
 
     private static void ScanUtf16Le(byte[] data, ISet<string> extensions, HashSet<string> results)

@@ -98,24 +98,43 @@ public sealed class AimpPlaylistLauncher(IAimpPlayer player) : IPlaylistLauncher
             playlistManager.SetActivePlaylist(playlist);
 
             int actualCount = playlist.GetItemCount();
-            var playerService = _player.ServicePlayer;
-            if (playerService != null && actualCount > 0)
+            if (actualCount <= 0)
             {
-                var firstItemRes = playlist.GetItem(0);
-                if (firstItemRes.ResultType == ActionResultType.OK && firstItemRes.Result != null)
-                {
-                    playerService.Play(firstItemRes.Result);
-                }
-                else
-                {
-                    playerService.Play(playlist);
-                }
+                return new PlaylistLaunchResult(
+                    false,
+                    playlistName,
+                    0,
+                    $"AIMP не добавил ни одного файла в плейлист «{playlistName}».");
+            }
+
+            var playerService = _player.ServicePlayer;
+            if (playerService == null)
+            {
+                return new PlaylistLaunchResult(
+                    false,
+                    playlistName,
+                    actualCount,
+                    $"Плейлист «{playlistName}» создан ({actualCount} треков), но сервис воспроизведения AIMP недоступен.");
+            }
+
+            var firstItemRes = playlist.GetItem(0);
+            var playResult = firstItemRes.ResultType == ActionResultType.OK && firstItemRes.Result != null
+                ? playerService.Play(firstItemRes.Result)
+                : playerService.Play(playlist);
+
+            if (playResult.ResultType != ActionResultType.OK)
+            {
+                return new PlaylistLaunchResult(
+                    false,
+                    playlistName,
+                    actualCount,
+                    $"Плейлист «{playlistName}» создан ({actualCount} треков), но воспроизведение не запустилось (код: {playResult.ResultType}).");
             }
 
             return new PlaylistLaunchResult(
                 success: true,
                 playlistName: playlistName,
-                addedCount: actualCount > 0 ? actualCount : uniquePaths.Count);
+                addedCount: actualCount);
         }
         catch (Exception ex)
         {

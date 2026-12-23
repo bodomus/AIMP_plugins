@@ -91,8 +91,7 @@ public sealed class LibraryTreeNode : INotifyPropertyChanged
         get => _isChecked;
         set
         {
-            // При ручном клике пользователя по неопределённому (null) чекбоксу папки
-            // переводим в checked (true), а не оставляем null.
+            // null вычисляется только по дочерним файлам; клик пользователя даёт true или false.
             if (_isChecked == value)
             {
                 return;

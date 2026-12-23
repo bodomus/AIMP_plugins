@@ -33,6 +33,7 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
     private readonly IPlaylistLauncher _playlistLauncher;
 
     private bool _hasLoadedOnce;
+    private bool _isBulkSelection;
     private CancellationTokenSource? _loadCts;
 
     public DateLibraryViewModel(
@@ -358,7 +359,10 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
 
     private void OnFolderSelectionChanged(object? sender, EventArgs e)
     {
-        RecalculateSelectedCount();
+        if (!_isBulkSelection)
+        {
+            RecalculateSelectedCount();
+        }
     }
 
     private void RecalculateSelectedCount()
@@ -374,9 +378,18 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
 
     private void SetAllChecked(bool isChecked)
     {
-        foreach (var folder in Folders)
+        // Пересчитываем количество один раз, а не после каждой папки.
+        _isBulkSelection = true;
+        try
         {
-            folder.SetCheckedRecursive(isChecked);
+            foreach (var folder in Folders)
+            {
+                folder.SetCheckedRecursive(isChecked);
+            }
+        }
+        finally
+        {
+            _isBulkSelection = false;
         }
 
         RecalculateSelectedCount();

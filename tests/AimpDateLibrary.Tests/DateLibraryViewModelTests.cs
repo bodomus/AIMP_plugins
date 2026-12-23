@@ -73,4 +73,27 @@ public sealed class DateLibraryViewModelTests
         Assert.Equal(new[] { @"D:\Music\A\2.mp3" }, launcher.LastPaths);
         Assert.Contains("воспроизведение запущено", vm.StatusMessage);
     }
+
+    [Fact]
+    public async Task SelectAll_UpdatesCountOnceForAllFolders()
+    {
+        var date = new DateTime(2026, 12, 22);
+        var snapshot = new AimpLibrarySnapshot(
+            [@"D:\Music\A\1.mp3", @"D:\Music\B\2.mp3", @"D:\Music\C\3.mp3"], 3, 0, 0, null);
+        using var vm = new DateLibraryViewModel(
+            _ => snapshot,
+            new DateLibraryFilterService(new StubFileSystem(date)),
+            new RecordingPlaylistLauncher());
+        vm.SelectedDate = date;
+        await vm.LoadAsync();
+
+        int countChanges = 0;
+        vm.PropertyChanged += (_, e) => countChanges += e.PropertyName == nameof(vm.SelectedTracksCount) ? 1 : 0;
+
+        vm.UnselectAllCommand.Execute(null);
+        Assert.Equal(0, vm.SelectedTracksCount);
+        vm.SelectAllCommand.Execute(null);
+        Assert.Equal(3, vm.SelectedTracksCount);
+        Assert.Equal(2, countChanges);
+    }
 }

@@ -202,6 +202,7 @@
                 <TreeView ItemsSource="{Binding Folders}"
                           Background="Transparent"
                           BorderThickness="0"
+                          VirtualizingPanel.IsVirtualizing="True"
                           ScrollViewer.HorizontalScrollBarVisibility="Auto">
                     <TreeView.ItemTemplate>
                         <HierarchicalDataTemplate DataType="{x:Type models:LibraryTreeNode}"
@@ -217,7 +218,6 @@
                                 </Grid.ColumnDefinitions>
 
                                 <CheckBox Grid.Column="0"
-                                          IsThreeState="{Binding IsFolder}"
                                           IsChecked="{Binding IsChecked, Mode=TwoWay}"
                                           VerticalAlignment="Center"
                                           Margin="0,0,6,0" />

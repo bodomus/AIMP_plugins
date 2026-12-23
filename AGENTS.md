@@ -49,6 +49,7 @@ AIMP_plugins/
 
 5. **Работа с фонотекой и плейлистами**
    - В `aimp_dotnet` объект `IAimpLocalDataStorage` не реализует `IAimpDataProvider`; для получения полной фонотеки используйте комбинацию `IAimpServiceMusicLibraryUI.GetFiles(FilesType.All)` + безопасное чтение `Local.adb` (по пути `Player.Core.GetPath(AimpCorePathType.Audiolibrary)`) в режиме `FileAccess.Read` + `FileShare.ReadWrite | FileShare.Delete`. Никогда не пишите в `Local.adb`.
+   - В записях `Local.adb` диск хранится отдельно от пути: `02 [буква диска] 13 [серийный номер тома, 8 байт] 02 [формат] 06 [длина, 2 байта]`, затем строка UTF-16LE вида `:\Music\...`. Два байта перед `:` — это длина строки, а не буква диска.
    - Перед немедленным запуском воспроизведения (`ServicePlayer.Play`) добавляйте треки в новый плейлист с флагом `PlaylistFlags.NoAsync` внутри `BeginUpdate()`/`EndUpdate()`.
 
 6. **Тестируемость**

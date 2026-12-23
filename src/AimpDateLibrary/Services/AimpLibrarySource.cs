@@ -12,31 +12,22 @@ namespace AimpDateLibrary.Services;
 /// <summary>
 /// Снимок зарегистрированных файлов, полученных из AIMP.
 /// </summary>
-public sealed class AimpLibrarySnapshot
+public sealed class AimpLibrarySnapshot(
+    IReadOnlyList<string> filePaths,
+    int fromMusicLibraryUi,
+    int fromLocalAdb,
+    int fromLoadedPlaylists,
+    string? localAdbPath)
 {
-    public AimpLibrarySnapshot(
-        IReadOnlyList<string> filePaths,
-        int fromMusicLibraryUi,
-        int fromLocalAdb,
-        int fromLoadedPlaylists,
-        string? localAdbPath)
-    {
-        FilePaths = filePaths;
-        FromMusicLibraryUi = fromMusicLibraryUi;
-        FromLocalAdb = fromLocalAdb;
-        FromLoadedPlaylists = fromLoadedPlaylists;
-        LocalAdbPath = localAdbPath;
-    }
+    public IReadOnlyList<string> FilePaths { get; } = filePaths;
 
-    public IReadOnlyList<string> FilePaths { get; }
+    public int FromMusicLibraryUi { get; } = fromMusicLibraryUi;
 
-    public int FromMusicLibraryUi { get; }
+    public int FromLocalAdb { get; } = fromLocalAdb;
 
-    public int FromLocalAdb { get; }
+    public int FromLoadedPlaylists { get; } = fromLoadedPlaylists;
 
-    public int FromLoadedPlaylists { get; }
-
-    public string? LocalAdbPath { get; }
+    public string? LocalAdbPath { get; } = localAdbPath;
 }
 
 /// <summary>
@@ -46,18 +37,13 @@ public sealed class AimpLibrarySnapshot
 /// 3) опционально из загруженных плейлистов AIMP (IAimpServicePlaylistManager).
 /// Вызывать на главном (UI) потоке AIMP.
 /// </summary>
-public sealed class AimpLibrarySource
+public sealed class AimpLibrarySource(IAimpPlayer player)
 {
-    private readonly IAimpPlayer _player;
-
-    public AimpLibrarySource(IAimpPlayer player)
-    {
-        _player = player ?? throw new ArgumentNullException(nameof(player));
-    }
+    private readonly IAimpPlayer _player = player ?? throw new ArgumentNullException(nameof(player));
 
     public AimpLibrarySnapshot CollectRegisteredFiles(bool includeLoadedPlaylists)
     {
-        var allPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> allPaths = [with(StringComparer.OrdinalIgnoreCase)];
         int fromMlUi = 0;
         int fromLocalAdb = 0;
         int fromPlaylists = 0;
@@ -152,7 +138,7 @@ public sealed class AimpLibrarySource
         }
 
         return new AimpLibrarySnapshot(
-            filePaths: new List<string>(allPaths),
+            filePaths: [.. allPaths],
             fromMusicLibraryUi: fromMlUi,
             fromLocalAdb: fromLocalAdb,
             fromLoadedPlaylists: fromPlaylists,
@@ -223,6 +209,6 @@ public sealed class AimpLibrarySource
             // Используем встроенный список расширений.
         }
 
-        return new HashSet<string>(LocalAdbPathExtractor.DefaultAudioExtensions, StringComparer.OrdinalIgnoreCase);
+        return [with(StringComparer.OrdinalIgnoreCase), .. LocalAdbPathExtractor.DefaultAudioExtensions];
     }
 }

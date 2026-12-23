@@ -1,5 +1,7 @@
 <Project>
   <PropertyGroup>
+    <!-- Версия зафиксирована: latest зависит от установленного SDK. -->
+    <LangVersion>15.0</LangVersion>
     <Platform Condition="'$(Platform)' == ''">x64</Platform>
   </PropertyGroup>
 </Project>

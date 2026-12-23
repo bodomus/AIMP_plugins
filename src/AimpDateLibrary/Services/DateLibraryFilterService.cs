@@ -10,45 +10,31 @@ namespace AimpDateLibrary.Services;
 /// <summary>
 /// Результат фильтрации зарегистрированных файлов и папок по дате на диске.
 /// </summary>
-public sealed class DateFilterResult
+public sealed class DateFilterResult(
+    IReadOnlyList<LibraryTreeNode> rootFolders,
+    int totalRegisteredFiles,
+    int matchedFoldersCount,
+    int directMatchedFoldersCount,
+    int matchedFilesCount)
 {
-    public DateFilterResult(
-        IReadOnlyList<LibraryTreeNode> rootFolders,
-        int totalRegisteredFiles,
-        int matchedFoldersCount,
-        int directMatchedFoldersCount,
-        int matchedFilesCount)
-    {
-        RootFolders = rootFolders;
-        TotalRegisteredFiles = totalRegisteredFiles;
-        MatchedFoldersCount = matchedFoldersCount;
-        DirectMatchedFoldersCount = directMatchedFoldersCount;
-        MatchedFilesCount = matchedFilesCount;
-    }
+    public IReadOnlyList<LibraryTreeNode> RootFolders { get; } = rootFolders;
 
-    public IReadOnlyList<LibraryTreeNode> RootFolders { get; }
+    public int TotalRegisteredFiles { get; } = totalRegisteredFiles;
 
-    public int TotalRegisteredFiles { get; }
+    public int MatchedFoldersCount { get; } = matchedFoldersCount;
 
-    public int MatchedFoldersCount { get; }
+    public int DirectMatchedFoldersCount { get; } = directMatchedFoldersCount;
 
-    public int DirectMatchedFoldersCount { get; }
-
-    public int MatchedFilesCount { get; }
+    public int MatchedFilesCount { get; } = matchedFilesCount;
 }
 
 /// <summary>
 /// Фильтрует зарегистрированные в AIMP файлы и их папки по дате на диске
 /// и строит дерево «Папка -> Файлы» с чекбоксами.
 /// </summary>
-public sealed class DateLibraryFilterService
+public sealed class DateLibraryFilterService(IFileSystemMetadataProvider fileSystem)
 {
-    private readonly IFileSystemMetadataProvider _fileSystem;
-
-    public DateLibraryFilterService(IFileSystemMetadataProvider fileSystem)
-    {
-        _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
-    }
+    private readonly IFileSystemMetadataProvider _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public DateFilterResult FilterByDate(
         IEnumerable<string> registeredFilePaths,
@@ -64,7 +50,7 @@ public sealed class DateLibraryFilterService
         DateTime targetDay = targetDate.Date;
 
         // Дедупликация и группировка всех зарегистрированных файлов по родительской папке.
-        var uniqueFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> uniqueFiles = [with(StringComparer.OrdinalIgnoreCase)];
         var filesByDirectory = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var rawPath in registeredFilePaths)
@@ -90,14 +76,14 @@ public sealed class DateLibraryFilterService
 
             if (!filesByDirectory.TryGetValue(directory!, out var dirFiles))
             {
-                dirFiles = new List<string>();
+                dirFiles = [];
                 filesByDirectory[directory!] = dirFiles;
             }
 
             dirFiles.Add(normalized);
         }
 
-        var rootFolders = new List<LibraryTreeNode>();
+        List<LibraryTreeNode> rootFolders = [];
         int directMatchedFoldersCount = 0;
         int totalMatchedFilesCount = 0;
 
@@ -111,7 +97,7 @@ public sealed class DateLibraryFilterService
             DateTime? folderDate = _fileSystem.GetDirectoryDate(folderPath, mode);
             bool folderMatchedByDate = folderDate.HasValue && folderDate.Value.Date == targetDay;
 
-            var matchedChildren = new List<(string Path, string Name, DateTime? DiskDate, bool FileMatched)>();
+            List<(string Path, string Name, DateTime? DiskDate, bool FileMatched)> matchedChildren = [];
             int directlyMatchedFilesInFolder = 0;
 
             foreach (var filePath in dirFiles.OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase))

@@ -26,6 +26,7 @@ AIMP_plugins/
 
 1. **Таргет и архитектура**
    - Все плагины на базе `AimpSDK-X64` **должны** таргетировать `net48` и `PlatformTarget=x64` (`AimpSDK-X64` 5.3.2394.5 работает на CLR .NET Framework 4.8).
+   - Версия языка зафиксирована как C# 15 в `Directory.Build.props`, SDK — в `global.json`. Microsoft официально поддерживает C# 15 только на .NET 11+, поэтому на `net48` используйте только возможности компилятора (primary constructors, `field`, collection expressions с `with(...)`), не требующие новых типов рантайма.
    - Не используйте синтаксис C# (`record`, `init`), требующий полифилла `IsExternalInit`, если не добавляете его явно.
 
 2. **Правило упаковки `aimp_dotnet` (критично!)**

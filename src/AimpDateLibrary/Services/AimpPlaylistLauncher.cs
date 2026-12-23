@@ -9,23 +9,15 @@ namespace AimpDateLibrary.Services;
 /// <summary>
 /// Результат создания плейлиста и запуска воспроизведения в AIMP.
 /// </summary>
-public sealed class PlaylistLaunchResult
+public sealed class PlaylistLaunchResult(bool success, string playlistName, int addedCount, string? errorMessage = null)
 {
-    public PlaylistLaunchResult(bool success, string playlistName, int addedCount, string? errorMessage = null)
-    {
-        Success = success;
-        PlaylistName = playlistName;
-        AddedCount = addedCount;
-        ErrorMessage = errorMessage;
-    }
+    public bool Success { get; } = success;
 
-    public bool Success { get; }
+    public string PlaylistName { get; } = playlistName;
 
-    public string PlaylistName { get; }
+    public int AddedCount { get; } = addedCount;
 
-    public int AddedCount { get; }
-
-    public string? ErrorMessage { get; }
+    public string? ErrorMessage { get; } = errorMessage;
 }
 
 /// <summary>
@@ -40,14 +32,9 @@ public interface IPlaylistLauncher
 /// Реализация создания нового плейлиста, добавления выбранных файлов/папок и запуска воспроизведения в AIMP.
 /// Вызывать на главном (UI) потоке AIMP.
 /// </summary>
-public sealed class AimpPlaylistLauncher : IPlaylistLauncher
+public sealed class AimpPlaylistLauncher(IAimpPlayer player) : IPlaylistLauncher
 {
-    private readonly IAimpPlayer _player;
-
-    public AimpPlaylistLauncher(IAimpPlayer player)
-    {
-        _player = player ?? throw new ArgumentNullException(nameof(player));
-    }
+    private readonly IAimpPlayer _player = player ?? throw new ArgumentNullException(nameof(player));
 
     public PlaylistLaunchResult CreatePlaylistAndPlay(string playlistName, IReadOnlyList<string> paths)
     {

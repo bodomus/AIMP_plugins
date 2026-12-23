@@ -21,10 +21,7 @@ public static class LocalAdbPathExtractor
         ".cue", ".cda", ".webm"
     };
 
-    private static readonly HashSet<char> InvalidPathChars = new(new[]
-    {
-        '<', '>', '"', '|', '?', '*'
-    });
+    private static readonly HashSet<char> InvalidPathChars = ['<', '>', '"', '|', '?', '*'];
 
     /// <summary>
     /// Читает файл Local.adb и возвращает уникальные пути к аудиофайлам.
@@ -35,7 +32,7 @@ public static class LocalAdbPathExtractor
     {
         if (string.IsNullOrWhiteSpace(localAdbPath) || !File.Exists(localAdbPath))
         {
-            return Array.Empty<string>();
+            return [];
         }
 
         byte[] data;
@@ -47,7 +44,7 @@ public static class LocalAdbPathExtractor
         {
             if (stream.Length == 0)
             {
-                return Array.Empty<string>();
+                return [];
             }
 
             data = new byte[stream.Length];
@@ -77,19 +74,19 @@ public static class LocalAdbPathExtractor
     {
         if (data == null || data.Length < 8)
         {
-            return Array.Empty<string>();
+            return [];
         }
 
         var extensions = allowedExtensions is { Count: > 0 }
             ? allowedExtensions
-            : new HashSet<string>(DefaultAudioExtensions, StringComparer.OrdinalIgnoreCase);
+            : (HashSet<string>)[with(StringComparer.OrdinalIgnoreCase), .. DefaultAudioExtensions];
 
-        var results = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> results = [with(StringComparer.OrdinalIgnoreCase)];
 
         ScanUtf16Le(data, extensions, results);
         ScanUtf8(data, extensions, results);
 
-        var list = new List<string>(results);
+        List<string> list = [.. results];
         list.Sort(StringComparer.OrdinalIgnoreCase);
         return list;
     }
@@ -99,13 +96,13 @@ public static class LocalAdbPathExtractor
     /// </summary>
     public static HashSet<string> ParseExtensionsFilter(string? formatsFilter)
     {
-        var result = new HashSet<string>(DefaultAudioExtensions, StringComparer.OrdinalIgnoreCase);
+        HashSet<string> result = [with(StringComparer.OrdinalIgnoreCase), .. DefaultAudioExtensions];
         if (string.IsNullOrWhiteSpace(formatsFilter))
         {
             return result;
         }
 
-        var parts = formatsFilter!.Split(new[] { ';', ',', ' ', '|' }, StringSplitOptions.RemoveEmptyEntries);
+        var parts = formatsFilter!.Split([';', ',', ' ', '|'], StringSplitOptions.RemoveEmptyEntries);
         foreach (var rawPart in parts)
         {
             string trimmed = rawPart.Trim();

@@ -18,7 +18,7 @@
 
 - **AIMP 5 (64-bit / x64)**
 - **.NET Framework 4.8** (встроен в Windows 10/11)
-- Для сборки: **.NET SDK** или **Visual Studio 2022+** с .NET Framework 4.8 Targeting Pack
+- Для сборки: **.NET SDK 11.0.100+** (задан в `global.json`) или **Visual Studio 2026** с .NET Framework 4.8 Targeting Pack; код написан на **C# 15**
 
 ## Сборка и запуск тестов
 

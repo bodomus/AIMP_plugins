@@ -44,6 +44,7 @@ public sealed class AimpLibrarySource(IAimpPlayer player)
     public AimpLibrarySnapshot CollectRegisteredFiles(bool includeLoadedPlaylists)
     {
         HashSet<string> allPaths = [with(StringComparer.OrdinalIgnoreCase)];
+        var allowedExtensions = GetSupportedAudioExtensions(_player);
         int fromMlUi = 0;
         int fromLocalAdb = 0;
         int fromPlaylists = 0;
@@ -62,7 +63,9 @@ public sealed class AimpLibrarySource(IAimpPlayer player)
                     for (int i = 0; i < count; i++)
                     {
                         var fileNameRes = fileList.GetFileName(i);
-                        if (fileNameRes.ResultType == ActionResultType.OK && !string.IsNullOrWhiteSpace(fileNameRes.Result))
+                        if (fileNameRes.ResultType == ActionResultType.OK
+                            && !string.IsNullOrWhiteSpace(fileNameRes.Result)
+                            && LocalAdbPathExtractor.IsSupportedAudioFile(fileNameRes.Result, allowedExtensions))
                         {
                             if (allPaths.Add(fileNameRes.Result))
                             {
@@ -84,7 +87,6 @@ public sealed class AimpLibrarySource(IAimpPlayer player)
         {
             try
             {
-                var allowedExtensions = GetSupportedAudioExtensions();
                 var adbPaths = LocalAdbPathExtractor.ExtractFromFile(localAdbPath!, allowedExtensions);
                 foreach (var path in adbPaths)
                 {
@@ -122,7 +124,9 @@ public sealed class AimpLibrarySource(IAimpPlayer player)
                         {
                             foreach (var file in filesRes.Result)
                             {
-                                if (!string.IsNullOrWhiteSpace(file) && allPaths.Add(file))
+                                if (!string.IsNullOrWhiteSpace(file)
+                                    && LocalAdbPathExtractor.IsSupportedAudioFile(file, allowedExtensions)
+                                    && allPaths.Add(file))
                                 {
                                     fromPlaylists++;
                                 }
@@ -190,11 +194,11 @@ public sealed class AimpLibrarySource(IAimpPlayer player)
         return File.Exists(appDataFallback) ? appDataFallback : null;
     }
 
-    private HashSet<string> GetSupportedAudioExtensions()
+    internal static HashSet<string> GetSupportedAudioExtensions(IAimpPlayer player)
     {
         try
         {
-            var fileFormats = _player.ServiceFileFormats;
+            var fileFormats = player.ServiceFileFormats;
             if (fileFormats != null)
             {
                 var formatsRes = fileFormats.GetFormats(FileFormats.Audio);

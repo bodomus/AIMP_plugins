@@ -82,9 +82,10 @@ public sealed class LocalAdbPathExtractorTests
         var data = LibraryRecord((byte)'E', @":\Music\Album.cue:0")
             .Concat(LibraryRecord((byte)'E', @":\Music\Album.cue:11"))
             .Concat(LibraryRecord((byte)'J', @":\Music\Disc.iso:area1_00"))
+            .Concat(LibraryRecord((byte)'E', @":\Video\Clip.mkv"))
             .ToArray();
 
-        var paths = LocalAdbPathExtractor.ExtractFromBytes(data);
+        var paths = LocalAdbPathExtractor.ExtractFromBytes(data, LocalAdbPathExtractor.ParseExtensionsFilter("*.iso"));
 
         Assert.Equal(new[] { @"E:\Music\Album.cue", @"J:\Music\Disc.iso" }, paths);
     }
@@ -118,5 +119,15 @@ public sealed class LocalAdbPathExtractorTests
         Assert.Contains(".mp3", exts);
         Assert.Contains(".flac", exts);
         Assert.Contains(".customaudio", exts);
+    }
+
+    [Fact]
+    public void IsSupportedAudioFile_RejectsNonAudioAndAcceptsCueSubtrack()
+    {
+        Assert.True(LocalAdbPathExtractor.IsSupportedAudioFile(@"D:\Music\track.flac"));
+        Assert.True(LocalAdbPathExtractor.IsSupportedAudioFile(@"D:\Music\album.cue:01"));
+        Assert.False(LocalAdbPathExtractor.IsSupportedAudioFile(@"D:\Music\cover.jpg"));
+        Assert.False(LocalAdbPathExtractor.IsSupportedAudioFile(@"D:\Music\video.mp4"));
+        Assert.False(LocalAdbPathExtractor.IsSupportedAudioFile(@"D:\Music\Folder"));
     }
 }

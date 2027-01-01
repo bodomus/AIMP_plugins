@@ -27,6 +27,12 @@ public sealed class DateLibraryViewModelTests
 
     private sealed class RecordingPlaylistLauncher : IPlaylistLauncher
     {
+        public event Action<PlaylistLaunchResult>? LaunchCompleted;
+
+        public PlaylistLaunchResult? NextResult { get; set; }
+
+        public void Complete(PlaylistLaunchResult result) => LaunchCompleted?.Invoke(result);
+
         public string? LastPlaylistName { get; private set; }
         public IReadOnlyList<string>? LastPaths { get; private set; }
 
@@ -34,7 +40,7 @@ public sealed class DateLibraryViewModelTests
         {
             LastPlaylistName = playlistName;
             LastPaths = paths;
-            return new PlaylistLaunchResult(true, playlistName, paths.Count);
+            return NextResult ?? new PlaylistLaunchResult(true, playlistName, paths.Count);
         }
     }
 
@@ -72,6 +78,13 @@ public sealed class DateLibraryViewModelTests
         Assert.NotNull(launcher.LastPaths);
         Assert.Equal(new[] { @"D:\Music\A\2.mp3" }, launcher.LastPaths);
         Assert.Contains("воспроизведение запущено", vm.StatusMessage);
+
+        // Пока AIMP добавляет файлы, об успехе не сообщаем; итог приходит событием.
+        launcher.NextResult = new PlaylistLaunchResult(true, "П", 1, isPending: true);
+        vm.PlaySelected();
+        Assert.DoesNotContain("воспроизведение запущено", vm.StatusMessage);
+        launcher.Complete(new PlaylistLaunchResult(false, "П", 0, "ничего не добавлено"));
+        Assert.Equal("ничего не добавлено", vm.StatusMessage);
     }
 
     [Fact]

@@ -36,4 +36,12 @@ public sealed class LibraryTreeNodeTests
         Assert.Equal(true, file2.IsChecked);
         Assert.Equal(2, folder.GetSelectedPaths().Count());
     }
+
+    [Fact]
+    public void GetSelectedPaths_EmptyFolder_DoesNotReturnFolderPath()
+    {
+        var emptyFolder = new LibraryTreeNode(@"D:\Music\Folder", @"D:\Music\Folder", true, DateTime.Today, true);
+
+        Assert.Empty(emptyFolder.GetSelectedPaths());
+    }
 }

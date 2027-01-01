@@ -128,7 +128,7 @@ public sealed class DateLibraryFilterService(IFileSystemMetadataProvider fileSys
                 }
             }
 
-            if (!folderMatchedByDate && matchedChildren.Count == 0)
+            if (matchedChildren.Count == 0)
             {
                 continue;
             }

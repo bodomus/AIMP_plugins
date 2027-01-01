@@ -11,15 +11,17 @@ namespace AimpDateLibrary.Services;
 /// </summary>
 public static class LocalAdbPathExtractor
 {
-    public static readonly IReadOnlyCollection<string> DefaultAudioExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> DefaultAudioExtensionSet = new(StringComparer.OrdinalIgnoreCase)
     {
         ".mp3", ".flac", ".wav", ".ogg", ".oga", ".opus", ".m4a", ".m4b", ".aac",
         ".wma", ".ape", ".wv", ".alac", ".aiff", ".aif", ".aifc", ".mpc", ".mp+",
-        ".mpp", ".tta", ".ac3", ".dts", ".dsf", ".dff", ".mka", ".mp4", ".mp2",
+        ".mpp", ".tta", ".ac3", ".dts", ".dsf", ".dff", ".mka", ".mp2",
         ".mp1", ".mid", ".midi", ".rmi", ".kar", ".mod", ".xm", ".it", ".s3m",
         ".mtm", ".umx", ".mo3", ".tak", ".ofr", ".ofs", ".spx", ".caf", ".amr",
-        ".cue", ".cda", ".webm"
+        ".cue", ".cda"
     };
+
+    public static readonly IReadOnlyCollection<string> DefaultAudioExtensions = DefaultAudioExtensionSet;
 
     private static readonly HashSet<char> InvalidPathChars = ['<', '>', '"', '|', '?', '*'];
 
@@ -120,13 +122,53 @@ public static class LocalAdbPathExtractor
         return result;
     }
 
+    /// <summary>
+    /// Проверяет, имеет ли путь к файлу допустимое аудио-расширение (учитывая суффикс CUE-субтрека).
+    /// </summary>
+    public static bool IsSupportedAudioFile(string? path, ISet<string>? allowedExtensions = null)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        string candidate = path!.Trim();
+        int secondColon = candidate.IndexOf(':', Math.Min(2, candidate.Length));
+        if (secondColon > 1)
+        {
+            candidate = candidate.Substring(0, secondColon);
+        }
+
+        string ext;
+        try
+        {
+            ext = Path.GetExtension(candidate);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (string.IsNullOrEmpty(ext))
+        {
+            return false;
+        }
+
+        if (allowedExtensions is { Count: > 0 })
+        {
+            return allowedExtensions.Contains(ext);
+        }
+
+        return DefaultAudioExtensionSet.Contains(ext);
+    }
+
     private static void ScanUtf16Le(byte[] data, ISet<string> extensions, HashSet<string> results)
     {
         int len = data.Length;
         for (int i = 0; i <= len - 8; i++)
         {
             // Запись фонотеки проверяем первой: длина строки в ней стоит перед ":\" и может совпасть с кодом буквы.
-            if (TryReadLibraryRecord(data, i, out var recordPath, out int recordEnd))
+            if (TryReadLibraryRecord(data, i, extensions, out var recordPath, out int recordEnd))
             {
                 if (recordPath != null)
                 {
@@ -200,8 +242,8 @@ public static class LocalAdbPathExtractor
     /// 02 [буква диска] 13 [серийный номер тома, 8 байт] 02 [формат] 06 [длина, 2 байта] [строка UTF-16LE].
     /// </summary>
     /// <param name="lengthPos">Позиция поля длины строки.</param>
-    /// <param name="path">Полный путь или null, если запись распознана, но путь в ней некорректен.</param>
-    private static bool TryReadLibraryRecord(byte[] data, int lengthPos, out string? path, out int end)
+    /// <param name="path">Полный путь или null, если запись распознана, но путь некорректен или это не аудиофайл.</param>
+    private static bool TryReadLibraryRecord(byte[] data, int lengthPos, ISet<string> extensions, out string? path, out int end)
     {
         path = null;
         end = lengthPos;
@@ -249,8 +291,7 @@ public static class LocalAdbPathExtractor
             }
         }
 
-        // Расширение не проверяем: AIMP уже распознал этот файл как аудио при добавлении в фонотеку.
-        if (tail.Length > 2 && !tail.EndsWith("\\", StringComparison.Ordinal))
+        if (IsSupportedAudioFile((char)drive + tail, extensions))
         {
             path = (char)drive + tail;
         }

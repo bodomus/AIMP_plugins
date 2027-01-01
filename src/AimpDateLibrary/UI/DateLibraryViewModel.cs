@@ -45,6 +45,7 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
         _filterService = filterService ?? throw new ArgumentNullException(nameof(filterService));
         _playlistLauncher = playlistLauncher ?? throw new ArgumentNullException(nameof(playlistLauncher));
 
+        _playlistLauncher.LaunchCompleted += ShowLaunchResult;
         SelectedDateMode = DateModeOptions[0];
 
         LoadCommand = new RelayCommand(async () => await LoadAsync(), () => !IsLoading && SelectedDate.HasValue);
@@ -284,10 +285,17 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
             : DateTime.Today.ToString("dd.MM.yyyy");
         string playlistName = $"Библиотека за {dateLabel}";
 
-        var result = _playlistLauncher.CreatePlaylistAndPlay(playlistName, selectedPaths);
-        StatusMessage = result.Success
-            ? $"Создан плейлист «{result.PlaylistName}» ({result.AddedCount} треков), воспроизведение запущено."
-            : result.ErrorMessage ?? "Не удалось запустить воспроизведение.";
+        ShowLaunchResult(_playlistLauncher.CreatePlaylistAndPlay(playlistName, selectedPaths));
+    }
+
+    private void ShowLaunchResult(PlaylistLaunchResult result)
+    {
+        StatusMessage = result switch
+        {
+            { IsPending: true } => $"Создан плейлист «{result.PlaylistName}», AIMP добавляет файлы ({result.AddedCount})...",
+            { Success: true } => $"Создан плейлист «{result.PlaylistName}» ({result.AddedCount} треков), воспроизведение запущено.",
+            _ => result.ErrorMessage ?? "Не удалось запустить воспроизведение."
+        };
     }
 
     public IReadOnlyList<string> GetSelectedPaths()
@@ -329,6 +337,7 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
 
     public void Dispose()
     {
+        _playlistLauncher.LaunchCompleted -= ShowLaunchResult;
         CancelPendingLoad();
         DetachFolderHandlers();
     }

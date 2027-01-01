@@ -144,8 +144,8 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
     public bool ShowEmptyState => !IsLoading && Folders.Count == 0;
 
     public string EmptyStateText => _hasLoadedOnce
-        ? "За выбранную дату не найдено зарегистрированных файлов или папок."
-        : "Укажите дату выше и нажмите «Загрузить», чтобы показать файлы и папки из фонотеки AIMP.";
+        ? "За выбранную дату не найдено файлов или папок."
+        : "Укажите дату выше и нажмите «Загрузить», чтобы показать файлы и папки из фонотеки AIMP и отслеживаемых ею папок.";
 
     public int SelectedTracksCount
     {
@@ -224,9 +224,9 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
         {
             // Чтение API AIMP выполняем на текущем (главном UI) потоке AIMP.
             AimpLibrarySnapshot snapshot = _libraryCollector(includePlaylists);
-            SourceInfoText = BuildSourceInfo(snapshot);
+            SourceInfoText = BuildSourceInfo(snapshot, 0);
 
-            if (snapshot.FilePaths.Count == 0)
+            if (snapshot.FilePaths.Count == 0 && snapshot.WatchedFolders.Folders.Count == 0)
             {
                 ReplaceFolders([]);
                 _hasLoadedOnce = true;
@@ -235,12 +235,17 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
                 return;
             }
 
-            // Проверка дат файлов и папок на диске — в фоновом потоке, чтобы AIMP не зависал.
-            DateFilterResult result = await Task.Run(
-                () => _filterService.FilterByDate(snapshot.FilePaths, targetDate, mode, ct),
+            // Обход отслеживаемых папок и проверка дат — в фоновом потоке, чтобы AIMP не зависал.
+            var (result, unavailableFolders) = await Task.Run(
+                () =>
+                {
+                    var scan = WatchedFolderScanner.Scan(snapshot.WatchedFolders, snapshot.AudioExtensions, ct);
+                    return (_filterService.FilterByDate(snapshot.FilePaths, targetDate, mode, ct, scan.Files), scan.UnavailableFolders);
+                },
                 ct);
 
             ct.ThrowIfCancellationRequested();
+            SourceInfoText = BuildSourceInfo(snapshot, result.NewFilesCount);
 
             ReplaceFolders(result.RootFolders);
             _hasLoadedOnce = true;
@@ -248,13 +253,18 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
 
             if (result.RootFolders.Count == 0)
             {
-                StatusMessage = $"За {targetDate:dd.MM.yyyy} совпадений не найдено (проверено {result.TotalRegisteredFiles} зарегистрированных файлов).";
+                StatusMessage = $"За {targetDate:dd.MM.yyyy} совпадений не найдено (проверено {result.TotalFiles} файлов).";
             }
             else
             {
                 StatusMessage =
                     $"За {targetDate:dd.MM.yyyy} найдено: {result.MatchedFoldersCount} папок, {result.MatchedFilesCount} файлов " +
-                    $"(из {result.TotalRegisteredFiles} в библиотеке). Выбрано: {SelectedTracksCount}.";
+                    $"(из {result.TotalFiles} проверенных). Выбрано: {SelectedTracksCount}.";
+            }
+
+            if (unavailableFolders.Count > 0)
+            {
+                StatusMessage += $" Недоступны папки: {string.Join(", ", unavailableFolders)}.";
             }
         }
         catch (OperationCanceledException)
@@ -423,7 +433,7 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(CanPlay));
     }
 
-    private static string BuildSourceInfo(AimpLibrarySnapshot snapshot)
+    private static string BuildSourceInfo(AimpLibrarySnapshot snapshot, int newFilesCount)
     {
         List<string> parts = [];
         if (snapshot.FromMusicLibraryUi > 0)
@@ -441,8 +451,13 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
             parts.Add($"Плейлисты: +{snapshot.FromLoadedPlaylists}");
         }
 
+        if (newFilesCount > 0)
+        {
+            parts.Add($"Ещё не в фонотеке: +{newFilesCount}");
+        }
+
         return parts.Count > 0
-            ? $"Всего: {snapshot.FilePaths.Count} ({string.Join(", ", parts)})"
+            ? $"Всего: {snapshot.FilePaths.Count + newFilesCount} ({string.Join(", ", parts)})"
             : "Файлы в библиотеке не найдены";
     }
 

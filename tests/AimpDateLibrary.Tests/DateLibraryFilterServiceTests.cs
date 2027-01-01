@@ -71,7 +71,7 @@ public sealed class DateLibraryFilterServiceTests
             target,
             DateFilterMode.LastWriteTime);
 
-        Assert.Equal(4, result.TotalRegisteredFiles);
+        Assert.Equal(4, result.TotalFiles);
         Assert.Equal(1, result.MatchedFoldersCount);
         Assert.Equal(0, result.DirectMatchedFoldersCount);
         Assert.Equal(2, result.MatchedFilesCount);

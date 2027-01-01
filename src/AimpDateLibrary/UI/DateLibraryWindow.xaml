@@ -188,7 +188,7 @@
                       IsChecked="{Binding IncludeLoadedPlaylists, Mode=TwoWay}"
                       Foreground="{StaticResource MutedTextBrush}"
                       VerticalAlignment="Center"
-                      ToolTip="По умолчанию поиск идёт только по фонотеке AIMP. Включите, чтобы также проверять файлы из загруженных плейлистов." />
+                      ToolTip="По умолчанию поиск идёт по фонотеке AIMP и отслеживаемым ею папкам. Включите, чтобы также проверять файлы из загруженных плейлистов." />
         </DockPanel>
 
         <!-- Дерево «Папки -> Файлы» с чекбоксами -->

@@ -12,14 +12,18 @@ namespace AimpDateLibrary.Services;
 /// </summary>
 public sealed class DateFilterResult(
     IReadOnlyList<LibraryTreeNode> rootFolders,
-    int totalRegisteredFiles,
+    int totalFiles,
+    int newFilesCount,
     int matchedFoldersCount,
     int directMatchedFoldersCount,
     int matchedFilesCount)
 {
     public IReadOnlyList<LibraryTreeNode> RootFolders { get; } = rootFolders;
 
-    public int TotalRegisteredFiles { get; } = totalRegisteredFiles;
+    public int TotalFiles { get; } = totalFiles;
+
+    /// <summary>Сколько файлов найдено на диске, но ещё не добавлено в фонотеку AIMP.</summary>
+    public int NewFilesCount { get; } = newFilesCount;
 
     public int MatchedFoldersCount { get; } = matchedFoldersCount;
 
@@ -29,18 +33,23 @@ public sealed class DateFilterResult(
 }
 
 /// <summary>
-/// Фильтрует зарегистрированные в AIMP файлы и их папки по дате на диске
+/// Фильтрует файлы фонотеки AIMP и отслеживаемых ею папок по дате на диске
 /// и строит дерево «Папка -> Файлы» с чекбоксами.
 /// </summary>
-public sealed class DateLibraryFilterService(IFileSystemMetadataProvider fileSystem)
+public sealed class DateLibraryFilterService(
+    IFileSystemMetadataProvider fileSystem,
+    Func<string, string?>? readCueText = null)
 {
+    private readonly Func<string, string?> _readCueText = readCueText ?? CueSheet.ReadText;
+
     private readonly IFileSystemMetadataProvider _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public DateFilterResult FilterByDate(
         IEnumerable<string> registeredFilePaths,
         DateTime targetDate,
         DateFilterMode mode,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyDictionary<string, DiskFileDates>? filesOnDisk = null)
     {
         if (registeredFilePaths == null)
         {
@@ -68,19 +77,18 @@ public sealed class DateLibraryFilterService(IFileSystemMetadataProvider fileSys
                 continue;
             }
 
-            string? directory = TryGetDirectoryName(normalized);
-            if (string.IsNullOrWhiteSpace(directory))
-            {
-                continue;
-            }
+            AddToDirectory(filesByDirectory, normalized);
+        }
 
-            if (!filesByDirectory.TryGetValue(directory!, out var dirFiles))
+        // Файлы из отслеживаемых папок, которых ещё нет в фонотеке.
+        HashSet<string> newFiles = [with(StringComparer.OrdinalIgnoreCase)];
+        foreach (var path in filesOnDisk?.Keys ?? [])
+        {
+            if (uniqueFiles.Add(path))
             {
-                dirFiles = [];
-                filesByDirectory[directory!] = dirFiles;
+                newFiles.Add(path);
+                AddToDirectory(filesByDirectory, path);
             }
-
-            dirFiles.Add(normalized);
         }
 
         List<LibraryTreeNode> rootFolders = [];
@@ -98,24 +106,26 @@ public sealed class DateLibraryFilterService(IFileSystemMetadataProvider fileSys
             bool folderMatchedByDate = folderDate.HasValue && folderDate.Value.Date == targetDay;
 
             List<(string Path, string Name, DateTime? DiskDate, bool FileMatched)> matchedChildren = [];
-            int directlyMatchedFilesInFolder = 0;
 
             foreach (var filePath in dirFiles.OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase))
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                if (!_fileSystem.FileExists(filePath))
+                DateTime? fileDate;
+                if (filesOnDisk != null && filesOnDisk.TryGetValue(filePath, out var knownDates))
+                {
+                    fileDate = knownDates.Get(mode);
+                }
+                else if (_fileSystem.FileExists(filePath))
+                {
+                    fileDate = _fileSystem.GetFileDate(filePath, mode);
+                }
+                else
                 {
                     continue;
                 }
 
-                DateTime? fileDate = _fileSystem.GetFileDate(filePath, mode);
                 bool fileMatchedByDate = fileDate.HasValue && fileDate.Value.Date == targetDay;
-
-                if (fileMatchedByDate)
-                {
-                    directlyMatchedFilesInFolder++;
-                }
 
                 // Включаем файл, если совпала дата самого файла ИЛИ дата всей папки на диске.
                 if (fileMatchedByDate || folderMatchedByDate)
@@ -128,10 +138,17 @@ public sealed class DateLibraryFilterService(IFileSystemMetadataProvider fileSys
                 }
             }
 
+            if (matchedChildren.Any(c => newFiles.Contains(c.Path)))
+            {
+                matchedChildren = MergeCueImages(matchedChildren, dirFiles, newFiles);
+            }
+
             if (matchedChildren.Count == 0)
             {
                 continue;
             }
+
+            int directlyMatchedFilesInFolder = matchedChildren.Count(c => c.FileMatched);
 
             if (folderMatchedByDate)
             {
@@ -158,6 +175,10 @@ public sealed class DateLibraryFilterService(IFileSystemMetadataProvider fileSys
                 string fileBadge = item.FileMatched
                     ? "за дату"
                     : "из папки за дату";
+                if (newFiles.Contains(item.Path))
+                {
+                    fileBadge += ", ещё нет в фонотеке";
+                }
 
                 var fileNode = new LibraryTreeNode(
                     name: item.Name,
@@ -177,10 +198,79 @@ public sealed class DateLibraryFilterService(IFileSystemMetadataProvider fileSys
 
         return new DateFilterResult(
             rootFolders: rootFolders,
-            totalRegisteredFiles: uniqueFiles.Count,
+            totalFiles: uniqueFiles.Count,
+            newFilesCount: newFiles.Count,
             matchedFoldersCount: rootFolders.Count,
             directMatchedFoldersCount: directMatchedFoldersCount,
             matchedFilesCount: totalMatchedFilesCount);
+    }
+
+    /// <summary>
+    /// Образ альбома с CUE показывает одной строкой (через CUE, чтобы AIMP разбил его на треки),
+    /// а новые CUE, которые описывают отдельные файлы, убирает: эти файлы уже есть в списке.
+    /// </summary>
+    private List<(string Path, string Name, DateTime? DiskDate, bool FileMatched)> MergeCueImages(
+        List<(string Path, string Name, DateTime? DiskDate, bool FileMatched)> matched,
+        List<string> dirFiles,
+        HashSet<string> newFiles)
+    {
+        var cues = dirFiles.Where(IsCue).OrderBy(newFiles.Contains).ThenBy(c => c, StringComparer.OrdinalIgnoreCase).ToList();
+        if (cues.Count == 0)
+        {
+            return matched;
+        }
+
+        List<string> audioFiles = [.. dirFiles.Where(f => !IsCue(f))];
+        HashSet<string> usedImages = [with(StringComparer.OrdinalIgnoreCase)];
+        foreach (var cue in cues)
+        {
+            bool isNewCue = newFiles.Contains(cue);
+            string? image = CueSheet.FindImage(cue, _readCueText(cue), audioFiles);
+            bool cueIsUsable = image != null && (!isNewCue || newFiles.Contains(image)) && usedImages.Add(image);
+            if (!cueIsUsable)
+            {
+                if (isNewCue)
+                {
+                    matched.RemoveAll(c => IsSame(c.Path, cue));
+                }
+
+                continue;
+            }
+
+            int imageIndex = matched.FindIndex(c => IsSame(c.Path, image!));
+            if (imageIndex < 0 || !newFiles.Contains(image!))
+            {
+                continue;
+            }
+
+            var imageItem = matched[imageIndex];
+            matched.RemoveAt(imageIndex);
+            matched.RemoveAll(c => IsSame(c.Path, cue));
+            matched.Add((cue, Path.GetFileName(cue), imageItem.DiskDate, imageItem.FileMatched));
+        }
+
+        return [.. matched.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)];
+    }
+
+    private static bool IsCue(string path) => path.EndsWith(".cue", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsSame(string left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
+    private static void AddToDirectory(Dictionary<string, List<string>> filesByDirectory, string path)
+    {
+        string? directory = TryGetDirectoryName(path);
+        if (string.IsNullOrWhiteSpace(directory))
+        {
+            return;
+        }
+
+        if (!filesByDirectory.TryGetValue(directory!, out var dirFiles))
+        {
+            dirFiles = [];
+            filesByDirectory[directory!] = dirFiles;
+        }
+
+        dirFiles.Add(path);
     }
 
     private static string NormalizeFilePath(string rawPath)

@@ -17,7 +17,9 @@ public sealed class AimpLibrarySnapshot(
     int fromMusicLibraryUi,
     int fromLocalAdb,
     int fromLoadedPlaylists,
-    string? localAdbPath)
+    string? localAdbPath,
+    WatchedFolders? watchedFolders = null,
+    ISet<string>? audioExtensions = null)
 {
     public IReadOnlyList<string> FilePaths { get; } = filePaths;
 
@@ -28,6 +30,11 @@ public sealed class AimpLibrarySnapshot(
     public int FromLoadedPlaylists { get; } = fromLoadedPlaylists;
 
     public string? LocalAdbPath { get; } = localAdbPath;
+
+    /// <summary>Папки, которые отслеживает AIMP: в них могут лежать ещё не просканированные файлы.</summary>
+    public WatchedFolders WatchedFolders { get; } = watchedFolders ?? WatchedFolders.None;
+
+    public ISet<string>? AudioExtensions { get; } = audioExtensions;
 }
 
 /// <summary>
@@ -146,7 +153,42 @@ public sealed class AimpLibrarySource(IAimpPlayer player)
             fromMusicLibraryUi: fromMlUi,
             fromLocalAdb: fromLocalAdb,
             fromLoadedPlaylists: fromPlaylists,
-            localAdbPath: localAdbPath);
+            localAdbPath: localAdbPath,
+            watchedFolders: ReadWatchedFolders(_player),
+            audioExtensions: allowedExtensions);
+    }
+
+    internal static WatchedFolders ReadWatchedFolders(IAimpPlayer player)
+    {
+        try
+        {
+            var config = player.ServiceConfig;
+            if (config != null)
+            {
+                var watched = WatchedFolders.Read(key =>
+                {
+                    var value = config.GetValueAsString(key);
+                    return value.ResultType == ActionResultType.OK ? value.Result : null;
+                });
+                if (watched.Folders.Count > 0)
+                {
+                    return watched;
+                }
+            }
+        }
+        catch
+        {
+            // Пробуем прочитать файл настроек ниже.
+        }
+
+        try
+        {
+            return WatchedFolders.ReadFromIni(Path.Combine(player.Core.GetPath(AimpCorePathType.Profile), "AIMP.ini"));
+        }
+        catch
+        {
+            return WatchedFolders.None;
+        }
     }
 
     private string? ResolveLocalAdbPath()

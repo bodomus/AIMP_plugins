@@ -8,6 +8,7 @@
 
 - Добавляет пункт **«Библиотека по дате...»** в главное меню проигрывателя AIMP (раздел функций) и в меню фонотеки, а также регистрирует действие в менеджере горячих клавиш AIMP.
 - Считывает зарегистрированные в фонотеке AIMP файлы (`IAimpServiceMusicLibraryUI` + безопасное чтение `Local.adb` из папки `Audiolibrary` без блокировки файла), с опциональной галочкой учёта открытых плейлистов.
+- Ищет файлы и прямо на диске в папках, которые отслеживает фонотека AIMP (с учётом флажка «Sub-folders»), поэтому находит и то, что AIMP ещё не просканировал. Такие файлы помечены «ещё нет в фонотеке»; в базу AIMP плагин ничего не записывает.
 - Фильтрует **файлы и папки** на диске за выбранную пользователем дату с переключением режима:
   - **Дата изменения на диске** (`LastWriteTime`, по умолчанию)
   - **Дата создания на диске** (`CreationTime`)
@@ -56,6 +57,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\Deploy-Plugin.ps1 -Configurat
 - `src/AimpDateLibrary/DateLibraryPlugin.cs` — точка входа `AimpPlugin`, регистрация действия и пунктов меню.
 - `src/AimpDateLibrary/Services/AimpLibrarySource.cs` — сбор зарегистрированных файлов из фонотеки AIMP (`IAimpServiceMusicLibraryUI`, `Local.adb`, опционально плейлисты).
 - `src/AimpDateLibrary/Services/LocalAdbPathExtractor.cs` — безопасное извлечение локальных и UNC-путей из `Local.adb`.
+- `src/AimpDateLibrary/Services/WatchedFolders.cs`, `WatchedFolderScanner.cs` — список отслеживаемых папок из настроек AIMP и поиск аудиофайлов в них.
+- `src/AimpDateLibrary/Services/CueSheet.cs` — поиск файла-образа для CUE, чтобы альбом не попадал в список дважды.
 - `src/AimpDateLibrary/Services/DateLibraryFilterService.cs` — фильтрация файлов и папок по `LastWriteTime`/`CreationTime` и построение дерева.
 - `src/AimpDateLibrary/Services/AimpPlaylistLauncher.cs` — создание плейлиста, добавление выбранных треков и запуск воспроизведения.
 - `src/AimpDateLibrary/UI/` — WPF-окно (`DateLibraryWindow.xaml`) и `DateLibraryViewModel`.

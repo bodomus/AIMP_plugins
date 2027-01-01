@@ -14,17 +14,11 @@ namespace AimpDateLibrary.UI;
 /// <summary>
 /// Элемент выбора типа даты для выпадающего списка UI.
 /// </summary>
-public sealed class DateModeOption
+public sealed class DateModeOption(DateFilterMode mode, string title)
 {
-    public DateModeOption(DateFilterMode mode, string title)
-    {
-        Mode = mode;
-        Title = title;
-    }
+    public DateFilterMode Mode { get; } = mode;
 
-    public DateFilterMode Mode { get; }
-
-    public string Title { get; }
+    public string Title { get; } = title;
 
     public override string ToString() => Title;
 }
@@ -38,14 +32,8 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
     private readonly DateLibraryFilterService _filterService;
     private readonly IPlaylistLauncher _playlistLauncher;
 
-    private DateTime? _selectedDate = DateTime.Today;
-    private DateModeOption _selectedDateMode;
-    private bool _includeLoadedPlaylists;
-    private bool _isLoading;
     private bool _hasLoadedOnce;
-    private int _selectedTracksCount;
-    private string _statusMessage = "Выберите дату и нажмите «Загрузить».";
-    private string _sourceInfoText = string.Empty;
+    private bool _isBulkSelection;
     private CancellationTokenSource? _loadCts;
 
     public DateLibraryViewModel(
@@ -57,14 +45,8 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
         _filterService = filterService ?? throw new ArgumentNullException(nameof(filterService));
         _playlistLauncher = playlistLauncher ?? throw new ArgumentNullException(nameof(playlistLauncher));
 
-        DateModeOptions = new[]
-        {
-            new DateModeOption(DateFilterMode.LastWriteTime, "Дата изменения на диске"),
-            new DateModeOption(DateFilterMode.CreationTime, "Дата создания на диске")
-        };
-        _selectedDateMode = DateModeOptions[0];
-
-        Folders = new ObservableCollection<LibraryTreeNode>();
+        _playlistLauncher.LaunchCompleted += ShowLaunchResult;
+        SelectedDateMode = DateModeOptions[0];
 
         LoadCommand = new RelayCommand(async () => await LoadAsync(), () => !IsLoading && SelectedDate.HasValue);
         PlayCommand = new RelayCommand(PlaySelected, () => CanPlay);
@@ -76,9 +58,13 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public IReadOnlyList<DateModeOption> DateModeOptions { get; }
+    public IReadOnlyList<DateModeOption> DateModeOptions { get; } =
+    [
+        new(DateFilterMode.LastWriteTime, "Дата изменения на диске"),
+        new(DateFilterMode.CreationTime, "Дата создания на диске")
+    ];
 
-    public ObservableCollection<LibraryTreeNode> Folders { get; }
+    public ObservableCollection<LibraryTreeNode> Folders { get; } = [];
 
     public RelayCommand LoadCommand { get; }
 
@@ -94,61 +80,61 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
 
     public DateTime? SelectedDate
     {
-        get => _selectedDate;
+        get;
         set
         {
-            if (_selectedDate == value)
+            if (field == value)
             {
                 return;
             }
 
-            _selectedDate = value;
+            field = value;
             OnPropertyChanged();
             LoadCommand.RaiseCanExecuteChanged();
         }
-    }
+    } = DateTime.Today;
 
     public DateModeOption SelectedDateMode
     {
-        get => _selectedDateMode;
+        get;
         set
         {
-            if (_selectedDateMode == value || value == null)
+            if (field == value || value == null)
             {
                 return;
             }
 
-            _selectedDateMode = value;
+            field = value;
             OnPropertyChanged();
         }
     }
 
     public bool IncludeLoadedPlaylists
     {
-        get => _includeLoadedPlaylists;
+        get;
         set
         {
-            if (_includeLoadedPlaylists == value)
+            if (field == value)
             {
                 return;
             }
 
-            _includeLoadedPlaylists = value;
+            field = value;
             OnPropertyChanged();
         }
     }
 
     public bool IsLoading
     {
-        get => _isLoading;
+        get;
         private set
         {
-            if (_isLoading == value)
+            if (field == value)
             {
                 return;
             }
 
-            _isLoading = value;
+            field = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(ShowEmptyState));
             UpdateCommandStates();
@@ -158,20 +144,20 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
     public bool ShowEmptyState => !IsLoading && Folders.Count == 0;
 
     public string EmptyStateText => _hasLoadedOnce
-        ? "За выбранную дату не найдено зарегистрированных файлов или папок."
-        : "Укажите дату выше и нажмите «Загрузить», чтобы показать файлы и папки из фонотеки AIMP.";
+        ? "За выбранную дату не найдено файлов или папок."
+        : "Укажите дату выше и нажмите «Загрузить», чтобы показать файлы и папки из фонотеки AIMP и отслеживаемых ею папок.";
 
     public int SelectedTracksCount
     {
-        get => _selectedTracksCount;
+        get;
         private set
         {
-            if (_selectedTracksCount == value)
+            if (field == value)
             {
                 return;
             }
 
-            _selectedTracksCount = value;
+            field = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(CanPlay));
             OnPropertyChanged(nameof(PlayButtonText));
@@ -187,33 +173,33 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
 
     public string StatusMessage
     {
-        get => _statusMessage;
+        get;
         private set
         {
-            if (_statusMessage == value)
+            if (field == value)
             {
                 return;
             }
 
-            _statusMessage = value;
+            field = value;
             OnPropertyChanged();
         }
-    }
+    } = "Выберите дату и нажмите «Загрузить».";
 
     public string SourceInfoText
     {
-        get => _sourceInfoText;
+        get;
         private set
         {
-            if (_sourceInfoText == value)
+            if (field == value)
             {
                 return;
             }
 
-            _sourceInfoText = value;
+            field = value;
             OnPropertyChanged();
         }
-    }
+    } = string.Empty;
 
     public async Task LoadAsync()
     {
@@ -238,23 +224,28 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
         {
             // Чтение API AIMP выполняем на текущем (главном UI) потоке AIMP.
             AimpLibrarySnapshot snapshot = _libraryCollector(includePlaylists);
-            SourceInfoText = BuildSourceInfo(snapshot);
+            SourceInfoText = BuildSourceInfo(snapshot, 0);
 
-            if (snapshot.FilePaths.Count == 0)
+            if (snapshot.FilePaths.Count == 0 && snapshot.WatchedFolders.Folders.Count == 0)
             {
-                ReplaceFolders(Array.Empty<LibraryTreeNode>());
+                ReplaceFolders([]);
                 _hasLoadedOnce = true;
                 OnPropertyChanged(nameof(EmptyStateText));
                 StatusMessage = "В фонотеке AIMP не найдено зарегистрированных файлов. Добавьте музыку в фонотеку или включите учёт открытых плейлистов.";
                 return;
             }
 
-            // Проверка дат файлов и папок на диске — в фоновом потоке, чтобы AIMP не зависал.
-            DateFilterResult result = await Task.Run(
-                () => _filterService.FilterByDate(snapshot.FilePaths, targetDate, mode, ct),
+            // Обход отслеживаемых папок и проверка дат — в фоновом потоке, чтобы AIMP не зависал.
+            var (result, unavailableFolders) = await Task.Run(
+                () =>
+                {
+                    var scan = WatchedFolderScanner.Scan(snapshot.WatchedFolders, snapshot.AudioExtensions, ct);
+                    return (_filterService.FilterByDate(snapshot.FilePaths, targetDate, mode, ct, scan.Files), scan.UnavailableFolders);
+                },
                 ct);
 
             ct.ThrowIfCancellationRequested();
+            SourceInfoText = BuildSourceInfo(snapshot, result.NewFilesCount);
 
             ReplaceFolders(result.RootFolders);
             _hasLoadedOnce = true;
@@ -262,13 +253,18 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
 
             if (result.RootFolders.Count == 0)
             {
-                StatusMessage = $"За {targetDate:dd.MM.yyyy} совпадений не найдено (проверено {result.TotalRegisteredFiles} зарегистрированных файлов).";
+                StatusMessage = $"За {targetDate:dd.MM.yyyy} совпадений не найдено (проверено {result.TotalFiles} файлов).";
             }
             else
             {
                 StatusMessage =
                     $"За {targetDate:dd.MM.yyyy} найдено: {result.MatchedFoldersCount} папок, {result.MatchedFilesCount} файлов " +
-                    $"(из {result.TotalRegisteredFiles} в библиотеке). Выбрано: {SelectedTracksCount}.";
+                    $"(из {result.TotalFiles} проверенных). Выбрано: {SelectedTracksCount}.";
+            }
+
+            if (unavailableFolders.Count > 0)
+            {
+                StatusMessage += $" Недоступны папки: {string.Join(", ", unavailableFolders)}.";
             }
         }
         catch (OperationCanceledException)
@@ -299,16 +295,23 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
             : DateTime.Today.ToString("dd.MM.yyyy");
         string playlistName = $"Библиотека за {dateLabel}";
 
-        var result = _playlistLauncher.CreatePlaylistAndPlay(playlistName, selectedPaths);
-        StatusMessage = result.Success
-            ? $"Создан плейлист «{result.PlaylistName}» ({result.AddedCount} треков), воспроизведение запущено."
-            : result.ErrorMessage ?? "Не удалось запустить воспроизведение.";
+        ShowLaunchResult(_playlistLauncher.CreatePlaylistAndPlay(playlistName, selectedPaths));
+    }
+
+    private void ShowLaunchResult(PlaylistLaunchResult result)
+    {
+        StatusMessage = result switch
+        {
+            { IsPending: true } => $"Создан плейлист «{result.PlaylistName}», AIMP добавляет файлы ({result.AddedCount})...",
+            { Success: true } => $"Создан плейлист «{result.PlaylistName}» ({result.AddedCount} треков), воспроизведение запущено.",
+            _ => result.ErrorMessage ?? "Не удалось запустить воспроизведение."
+        };
     }
 
     public IReadOnlyList<string> GetSelectedPaths()
     {
-        var result = new List<string>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        List<string> result = [];
+        HashSet<string> seen = [with(StringComparer.OrdinalIgnoreCase)];
 
         foreach (var folder in Folders)
         {
@@ -344,6 +347,7 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
 
     public void Dispose()
     {
+        _playlistLauncher.LaunchCompleted -= ShowLaunchResult;
         CancelPendingLoad();
         DetachFolderHandlers();
     }
@@ -374,7 +378,10 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
 
     private void OnFolderSelectionChanged(object? sender, EventArgs e)
     {
-        RecalculateSelectedCount();
+        if (!_isBulkSelection)
+        {
+            RecalculateSelectedCount();
+        }
     }
 
     private void RecalculateSelectedCount()
@@ -390,9 +397,18 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
 
     private void SetAllChecked(bool isChecked)
     {
-        foreach (var folder in Folders)
+        // Пересчитываем количество один раз, а не после каждой папки.
+        _isBulkSelection = true;
+        try
         {
-            folder.SetCheckedRecursive(isChecked);
+            foreach (var folder in Folders)
+            {
+                folder.SetCheckedRecursive(isChecked);
+            }
+        }
+        finally
+        {
+            _isBulkSelection = false;
         }
 
         RecalculateSelectedCount();
@@ -417,9 +433,9 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(CanPlay));
     }
 
-    private static string BuildSourceInfo(AimpLibrarySnapshot snapshot)
+    private static string BuildSourceInfo(AimpLibrarySnapshot snapshot, int newFilesCount)
     {
-        var parts = new List<string>();
+        List<string> parts = [];
         if (snapshot.FromMusicLibraryUi > 0)
         {
             parts.Add($"Фонотека UI: {snapshot.FromMusicLibraryUi}");
@@ -435,8 +451,13 @@ public sealed class DateLibraryViewModel : INotifyPropertyChanged, IDisposable
             parts.Add($"Плейлисты: +{snapshot.FromLoadedPlaylists}");
         }
 
+        if (newFilesCount > 0)
+        {
+            parts.Add($"Ещё не в фонотеке: +{newFilesCount}");
+        }
+
         return parts.Count > 0
-            ? $"Всего: {snapshot.FilePaths.Count} ({string.Join(", ", parts)})"
+            ? $"Всего: {snapshot.FilePaths.Count + newFilesCount} ({string.Join(", ", parts)})"
             : "Файлы в библиотеке не найдены";
     }
 

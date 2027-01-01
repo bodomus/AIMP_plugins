@@ -26,6 +26,7 @@ AIMP_plugins/
 
 1. **Таргет и архитектура**
    - Все плагины на базе `AimpSDK-X64` **должны** таргетировать `net48` и `PlatformTarget=x64` (`AimpSDK-X64` 5.3.2394.5 работает на CLR .NET Framework 4.8).
+   - Версия языка зафиксирована как C# 15 в `Directory.Build.props`, SDK — в `global.json`. Microsoft официально поддерживает C# 15 только на .NET 11+, поэтому на `net48` используйте только возможности компилятора (primary constructors, `field`, collection expressions с `with(...)`), не требующие новых типов рантайма.
    - Не используйте синтаксис C# (`record`, `init`), требующий полифилла `IsExternalInit`, если не добавляете его явно.
 
 2. **Правило упаковки `aimp_dotnet` (критично!)**
@@ -48,6 +49,8 @@ AIMP_plugins/
 
 5. **Работа с фонотекой и плейлистами**
    - В `aimp_dotnet` объект `IAimpLocalDataStorage` не реализует `IAimpDataProvider`; для получения полной фонотеки используйте комбинацию `IAimpServiceMusicLibraryUI.GetFiles(FilesType.All)` + безопасное чтение `Local.adb` (по пути `Player.Core.GetPath(AimpCorePathType.Audiolibrary)`) в режиме `FileAccess.Read` + `FileShare.ReadWrite | FileShare.Delete`. Никогда не пишите в `Local.adb`.
+   - В записях `Local.adb` диск хранится отдельно от пути: `02 [буква диска] 13 [серийный номер тома, 8 байт] 02 [формат] 06 [длина, 2 байта]`, затем строка UTF-16LE вида `:\Music\...`. Два байта перед `:` — это длина строки, а не буква диска.
+   - Отслеживаемые папки хранятся в настройках AIMP (`AIMP.ini`, UTF-16) в секции `MusicLibrary.TAIMPMLLocalDataStorage.SearchOptions`: `SearchPathCount`, `SearchPath0`, `SearchPath1.Recursive=0` (ключ `Recursive` есть, только если флажок «Sub-folders» снят). Имя ключа исключённых папок `ExcludedPath0` предположено по аналогии с `ExcludedPathCount` и на реальных данных не проверено.
    - Перед немедленным запуском воспроизведения (`ServicePlayer.Play`) добавляйте треки в новый плейлист с флагом `PlaylistFlags.NoAsync` внутри `BeginUpdate()`/`EndUpdate()`.
 
 6. **Тестируемость**

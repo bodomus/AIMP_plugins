@@ -23,10 +23,7 @@ public static class LocalAdbPathExtractor
 
     public static readonly IReadOnlyCollection<string> DefaultAudioExtensions = DefaultAudioExtensionSet;
 
-    private static readonly HashSet<char> InvalidPathChars = new(new[]
-    {
-        '<', '>', '"', '|', '?', '*'
-    });
+    private static readonly HashSet<char> InvalidPathChars = ['<', '>', '"', '|', '?', '*'];
 
     /// <summary>
     /// Читает файл Local.adb и возвращает уникальные пути к аудиофайлам.
@@ -37,7 +34,7 @@ public static class LocalAdbPathExtractor
     {
         if (string.IsNullOrWhiteSpace(localAdbPath) || !File.Exists(localAdbPath))
         {
-            return Array.Empty<string>();
+            return [];
         }
 
         byte[] data;
@@ -49,7 +46,7 @@ public static class LocalAdbPathExtractor
         {
             if (stream.Length == 0)
             {
-                return Array.Empty<string>();
+                return [];
             }
 
             data = new byte[stream.Length];
@@ -79,19 +76,19 @@ public static class LocalAdbPathExtractor
     {
         if (data == null || data.Length < 8)
         {
-            return Array.Empty<string>();
+            return [];
         }
 
         var extensions = allowedExtensions is { Count: > 0 }
             ? allowedExtensions
-            : new HashSet<string>(DefaultAudioExtensions, StringComparer.OrdinalIgnoreCase);
+            : (HashSet<string>)[with(StringComparer.OrdinalIgnoreCase), .. DefaultAudioExtensions];
 
-        var results = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> results = [with(StringComparer.OrdinalIgnoreCase)];
 
         ScanUtf16Le(data, extensions, results);
         ScanUtf8(data, extensions, results);
 
-        var list = new List<string>(results);
+        List<string> list = [.. results];
         list.Sort(StringComparer.OrdinalIgnoreCase);
         return list;
     }
@@ -101,13 +98,13 @@ public static class LocalAdbPathExtractor
     /// </summary>
     public static HashSet<string> ParseExtensionsFilter(string? formatsFilter)
     {
-        var result = new HashSet<string>(DefaultAudioExtensions, StringComparer.OrdinalIgnoreCase);
+        HashSet<string> result = [with(StringComparer.OrdinalIgnoreCase), .. DefaultAudioExtensions];
         if (string.IsNullOrWhiteSpace(formatsFilter))
         {
             return result;
         }
 
-        var parts = formatsFilter!.Split(new[] { ';', ',', ' ', '|' }, StringSplitOptions.RemoveEmptyEntries);
+        var parts = formatsFilter!.Split([';', ',', ' ', '|'], StringSplitOptions.RemoveEmptyEntries);
         foreach (var rawPart in parts)
         {
             string trimmed = rawPart.Trim();
@@ -170,6 +167,18 @@ public static class LocalAdbPathExtractor
         int len = data.Length;
         for (int i = 0; i <= len - 8; i++)
         {
+            // Запись фонотеки проверяем первой: длина строки в ней стоит перед ":\" и может совпасть с кодом буквы.
+            if (TryReadLibraryRecord(data, i, extensions, out var recordPath, out int recordEnd))
+            {
+                if (recordPath != null)
+                {
+                    results.Add(recordPath);
+                }
+
+                i = recordEnd - 1;
+                continue;
+            }
+
             bool isDrive = IsAsciiLetter(data[i]) && data[i + 1] == 0
                 && data[i + 2] == (byte)':' && data[i + 3] == 0
                 && data[i + 4] == (byte)'\\' && data[i + 5] == 0;
@@ -199,6 +208,18 @@ public static class LocalAdbPathExtractor
             while (pos + 1 < len && sb.Length < 1024)
             {
                 char ch = (char)(data[pos] | (data[pos + 1] << 8));
+                if (char.IsHighSurrogate(ch) && pos + 3 < len)
+                {
+                    // Символы вне BMP (например, эмодзи) занимают две кодовые единицы UTF-16.
+                    char low = (char)(data[pos + 2] | (data[pos + 3] << 8));
+                    if (char.IsLowSurrogate(low))
+                    {
+                        sb.Append(ch).Append(low);
+                        pos += 4;
+                        continue;
+                    }
+                }
+
                 if (!IsAllowedPathChar(ch, sb.Length))
                 {
                     break;
@@ -214,6 +235,68 @@ public static class LocalAdbPathExtractor
                 i = Math.Max(i, pos - 2);
             }
         }
+    }
+
+    /// <summary>
+    /// Читает путь из записи фонотеки, где диск хранится отдельно от строки ":\Music\...":
+    /// 02 [буква диска] 13 [серийный номер тома, 8 байт] 02 [формат] 06 [длина, 2 байта] [строка UTF-16LE].
+    /// </summary>
+    /// <param name="lengthPos">Позиция поля длины строки.</param>
+    /// <param name="path">Полный путь или null, если запись распознана, но путь некорректен или это не аудиофайл.</param>
+    private static bool TryReadLibraryRecord(byte[] data, int lengthPos, ISet<string> extensions, out string? path, out int end)
+    {
+        path = null;
+        end = lengthPos;
+
+        int start = lengthPos + 2;
+        if (lengthPos < 14
+            || data[lengthPos - 1] != 0x06
+            || data[lengthPos - 3] != 0x02
+            || data[lengthPos - 12] != 0x13
+            || data[lengthPos - 14] != 0x02
+            || data[start] != (byte)':' || data[start + 1] != 0
+            || data[start + 2] != (byte)'\\' || data[start + 3] != 0)
+        {
+            return false;
+        }
+
+        int charCount = data[lengthPos] | (data[lengthPos + 1] << 8);
+        if (charCount < 3 || start + (charCount * 2) > data.Length)
+        {
+            return false;
+        }
+
+        end = start + (charCount * 2);
+
+        byte drive = data[lengthPos - 13];
+        if (!IsAsciiLetter(drive))
+        {
+            return true;
+        }
+
+        string tail = Encoding.Unicode.GetString(data, start, charCount * 2);
+
+        // Отрезаем суффикс субтрека: "album.cue:4", "disc.iso:area1_00".
+        int subtrack = tail.IndexOf(':', 1);
+        if (subtrack > 0)
+        {
+            tail = tail.Substring(0, subtrack);
+        }
+
+        foreach (char ch in tail)
+        {
+            if (ch < 0x20 || InvalidPathChars.Contains(ch))
+            {
+                return true;
+            }
+        }
+
+        if (IsSupportedAudioFile((char)drive + tail, extensions))
+        {
+            path = (char)drive + tail;
+        }
+
+        return true;
     }
 
     private static void ScanUtf8(byte[] data, ISet<string> extensions, HashSet<string> results)

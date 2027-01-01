@@ -13,7 +13,6 @@ namespace AimpDateLibrary.Models;
 public sealed class LibraryTreeNode : INotifyPropertyChanged
 {
     private bool? _isChecked = true;
-    private bool _isExpanded = true;
     private bool _suppressCascade;
 
     public LibraryTreeNode(
@@ -32,7 +31,6 @@ public sealed class LibraryTreeNode : INotifyPropertyChanged
         MatchedDirectly = matchedDirectly;
         BadgeText = badgeText ?? string.Empty;
         Parent = parent;
-        Children = new ObservableCollection<LibraryTreeNode>();
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -67,7 +65,7 @@ public sealed class LibraryTreeNode : INotifyPropertyChanged
 
     public LibraryTreeNode? Parent { get; }
 
-    public ObservableCollection<LibraryTreeNode> Children { get; }
+    public ObservableCollection<LibraryTreeNode> Children { get; } = [];
 
     public string ChildrenSummary => IsFolder
         ? $"({Children.Count} {FormatTrackWord(Children.Count)})"
@@ -75,26 +73,25 @@ public sealed class LibraryTreeNode : INotifyPropertyChanged
 
     public bool IsExpanded
     {
-        get => _isExpanded;
+        get;
         set
         {
-            if (_isExpanded == value)
+            if (field == value)
             {
                 return;
             }
 
-            _isExpanded = value;
+            field = value;
             OnPropertyChanged();
         }
-    }
+    } = true;
 
     public bool? IsChecked
     {
         get => _isChecked;
         set
         {
-            // При ручном клике пользователя по неопределённому (null) чекбоксу папки
-            // переводим в checked (true), а не оставляем null.
+            // null вычисляется только по дочерним файлам; клик пользователя даёт true или false.
             if (_isChecked == value)
             {
                 return;

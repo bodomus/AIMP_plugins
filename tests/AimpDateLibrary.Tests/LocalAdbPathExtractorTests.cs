@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -47,6 +48,67 @@ public sealed class LocalAdbPathExtractorTests
         Assert.Contains(@"\\NAS\Music\Jazz\Blue.wav", paths);
         Assert.DoesNotContain(paths, p => p.EndsWith(".dll"));
         Assert.Equal(4, paths.Count);
+    }
+
+    private static byte[] LibraryRecord(byte drive, string tail)
+    {
+        // Структура взята из настоящего Local.adb.
+        var bytes = new List<byte> { 0x00, 0x02, drive, 0x13, 0x78, 0x56, 0x34, 0x12, 0, 0, 0, 0, 0x02, 0x05, 0x06 };
+        bytes.Add((byte)tail.Length);
+        bytes.Add((byte)(tail.Length >> 8));
+        bytes.AddRange(Encoding.Unicode.GetBytes(tail));
+        bytes.AddRange(new byte[] { 0x13, 0xEA, 0xFF, 0xD3, 0x01, 0, 0, 0, 0 });
+        return bytes.ToArray();
+    }
+
+    [Theory]
+    [InlineData(68)] // 'D'
+    [InlineData(97)] // 'a'
+    [InlineData(43)] // не буква
+    [InlineData(300)] // длина занимает два байта
+    public void ExtractFromBytes_LibraryRecord_TakesDriveFromRecordNotFromLength(int length)
+    {
+        string tail = @":\Music\" + new string('x', length - 12) + ".mp3";
+        Assert.Equal(length, tail.Length);
+
+        var paths = LocalAdbPathExtractor.ExtractFromBytes(LibraryRecord((byte)'E', tail));
+
+        Assert.Equal("E" + tail, Assert.Single(paths));
+    }
+
+    [Fact]
+    public void ExtractFromBytes_LibraryRecord_StripsSubtracksAndMergesThem()
+    {
+        var data = LibraryRecord((byte)'E', @":\Music\Album.cue:0")
+            .Concat(LibraryRecord((byte)'E', @":\Music\Album.cue:11"))
+            .Concat(LibraryRecord((byte)'J', @":\Music\Disc.iso:area1_00"))
+            .Concat(LibraryRecord((byte)'E', @":\Video\Clip.mkv"))
+            .ToArray();
+
+        var paths = LocalAdbPathExtractor.ExtractFromBytes(data, LocalAdbPathExtractor.ParseExtensionsFilter("*.iso"));
+
+        Assert.Equal(new[] { @"E:\Music\Album.cue", @"J:\Music\Disc.iso" }, paths);
+    }
+
+    [Fact]
+    public void ExtractFromBytes_LibraryRecordWithoutDrive_IsSkipped()
+    {
+        string tail = @":\Music\" + new string('x', 68 - 12) + ".mp3";
+
+        Assert.Empty(LocalAdbPathExtractor.ExtractFromBytes(LibraryRecord(0, tail)));
+    }
+
+    [Fact]
+    public void ExtractFromBytes_KeepsEmojiInPaths()
+    {
+        var data = LibraryRecord((byte)'E', ":\\Music\\\U0001F600 Hit.mp3")
+            .Concat(Encoding.Unicode.GetBytes("D:\\Music\\\U0001F3B5 Song.flac"))
+            .Concat(new byte[] { 0, 0 })
+            .ToArray();
+
+        var paths = LocalAdbPathExtractor.ExtractFromBytes(data);
+
+        Assert.Equal(new[] { "D:\\Music\\\U0001F3B5 Song.flac", "E:\\Music\\\U0001F600 Hit.mp3" }, paths);
     }
 
     [Fact]

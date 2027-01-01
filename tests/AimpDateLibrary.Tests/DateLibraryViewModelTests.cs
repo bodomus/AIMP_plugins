@@ -27,6 +27,12 @@ public sealed class DateLibraryViewModelTests
 
     private sealed class RecordingPlaylistLauncher : IPlaylistLauncher
     {
+        public event Action<PlaylistLaunchResult>? LaunchCompleted;
+
+        public PlaylistLaunchResult? NextResult { get; set; }
+
+        public void Complete(PlaylistLaunchResult result) => LaunchCompleted?.Invoke(result);
+
         public string? LastPlaylistName { get; private set; }
         public IReadOnlyList<string>? LastPaths { get; private set; }
 
@@ -34,7 +40,7 @@ public sealed class DateLibraryViewModelTests
         {
             LastPlaylistName = playlistName;
             LastPaths = paths;
-            return new PlaylistLaunchResult(true, playlistName, paths.Count);
+            return NextResult ?? new PlaylistLaunchResult(true, playlistName, paths.Count);
         }
     }
 
@@ -72,5 +78,35 @@ public sealed class DateLibraryViewModelTests
         Assert.NotNull(launcher.LastPaths);
         Assert.Equal(new[] { @"D:\Music\A\2.mp3" }, launcher.LastPaths);
         Assert.Contains("воспроизведение запущено", vm.StatusMessage);
+
+        // Пока AIMP добавляет файлы, об успехе не сообщаем; итог приходит событием.
+        launcher.NextResult = new PlaylistLaunchResult(true, "П", 1, isPending: true);
+        vm.PlaySelected();
+        Assert.DoesNotContain("воспроизведение запущено", vm.StatusMessage);
+        launcher.Complete(new PlaylistLaunchResult(false, "П", 0, "ничего не добавлено"));
+        Assert.Equal("ничего не добавлено", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task SelectAll_UpdatesCountOnceForAllFolders()
+    {
+        var date = new DateTime(2026, 12, 22);
+        var snapshot = new AimpLibrarySnapshot(
+            [@"D:\Music\A\1.mp3", @"D:\Music\B\2.mp3", @"D:\Music\C\3.mp3"], 3, 0, 0, null);
+        using var vm = new DateLibraryViewModel(
+            _ => snapshot,
+            new DateLibraryFilterService(new StubFileSystem(date)),
+            new RecordingPlaylistLauncher());
+        vm.SelectedDate = date;
+        await vm.LoadAsync();
+
+        int countChanges = 0;
+        vm.PropertyChanged += (_, e) => countChanges += e.PropertyName == nameof(vm.SelectedTracksCount) ? 1 : 0;
+
+        vm.UnselectAllCommand.Execute(null);
+        Assert.Equal(0, vm.SelectedTracksCount);
+        vm.SelectAllCommand.Execute(null);
+        Assert.Equal(3, vm.SelectedTracksCount);
+        Assert.Equal(2, countChanges);
     }
 }

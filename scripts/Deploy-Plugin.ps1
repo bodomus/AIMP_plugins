@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 Param(
     [ValidateSet("Debug", "Release")]
     [string] $Configuration = "Release",

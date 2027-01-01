@@ -11,23 +11,25 @@ namespace AimpDateLibrary.Services;
 /// <summary>
 /// Результат создания плейлиста и запуска воспроизведения в AIMP.
 /// </summary>
-public sealed class PlaylistLaunchResult
+public sealed class PlaylistLaunchResult(
+    bool success,
+    string playlistName,
+    int addedCount,
+    string? errorMessage = null,
+    bool isPending = false)
 {
-    public PlaylistLaunchResult(bool success, string playlistName, int addedCount, string? errorMessage = null)
-    {
-        Success = success;
-        PlaylistName = playlistName;
-        AddedCount = addedCount;
-        ErrorMessage = errorMessage;
-    }
+    public bool Success { get; } = success;
 
-    public bool Success { get; }
+    public string PlaylistName { get; } = playlistName;
 
-    public string PlaylistName { get; }
+    public int AddedCount { get; } = addedCount;
 
-    public int AddedCount { get; }
+    public string? ErrorMessage { get; } = errorMessage;
 
-    public string? ErrorMessage { get; }
+    /// <summary>
+    /// AIMP ещё добавляет файлы; итог придёт в <see cref="IPlaylistLauncher.LaunchCompleted"/>.
+    /// </summary>
+    public bool IsPending { get; } = isPending;
 }
 
 /// <summary>
@@ -35,6 +37,11 @@ public sealed class PlaylistLaunchResult
 /// </summary>
 public interface IPlaylistLauncher
 {
+    /// <summary>
+    /// Итог запуска, который сначала вернул <see cref="PlaylistLaunchResult.IsPending"/>.
+    /// </summary>
+    event Action<PlaylistLaunchResult>? LaunchCompleted;
+
     PlaylistLaunchResult CreatePlaylistAndPlay(string playlistName, IReadOnlyList<string> paths);
 }
 
@@ -42,18 +49,16 @@ public interface IPlaylistLauncher
 /// Реализация создания нового плейлиста, добавления выбранных аудиофайлов и запуска воспроизведения в AIMP.
 /// Вызывать на главном (UI) потоке AIMP.
 /// </summary>
-public sealed class AimpPlaylistLauncher : IPlaylistLauncher
+public sealed class AimpPlaylistLauncher(IAimpPlayer player) : IPlaylistLauncher
 {
     private const int AsyncPollIntervalMs = 50;
-    private const int AsyncPollMaxAttempts = 100; // 5 секунд
 
-    private readonly IAimpPlayer _player;
+    private readonly IAimpPlayer _player = player ?? throw new ArgumentNullException(nameof(player));
     private DispatcherTimer? _pendingPlayTimer;
 
-    public AimpPlaylistLauncher(IAimpPlayer player)
-    {
-        _player = player ?? throw new ArgumentNullException(nameof(player));
-    }
+    public event Action<PlaylistLaunchResult>? LaunchCompleted;
+
+    internal int AsyncPollMaxAttempts { get; set; } = 100; // 5 секунд
 
     public PlaylistLaunchResult CreatePlaylistAndPlay(string playlistName, IReadOnlyList<string> paths)
     {
@@ -121,19 +126,16 @@ public sealed class AimpPlaylistLauncher : IPlaylistLauncher
             int actualCount = playlist.GetItemCount();
             if (actualCount > 0)
             {
-                TryStartPlayback(playlist);
-                return new PlaylistLaunchResult(
-                    success: true,
-                    playlistName: playlistName,
-                    addedCount: actualCount);
+                return StartPlayback(playlist, playlistName, actualCount);
             }
 
             // При асинхронном добавлении (PlaylistFlags = 0) элементы появляются в плейлисте через несколько мс.
-            SchedulePlaybackWhenItemsReady(playlist);
+            SchedulePlaybackWhenItemsReady(playlist, playlistName);
             return new PlaylistLaunchResult(
                 success: true,
                 playlistName: playlistName,
-                addedCount: validAudioPaths.Count);
+                addedCount: validAudioPaths.Count,
+                isPending: true);
         }
         catch (Exception ex)
         {
@@ -148,8 +150,8 @@ public sealed class AimpPlaylistLauncher : IPlaylistLauncher
 
     private List<string> FilterValidAudioFiles(IReadOnlyList<string> paths, ISet<string> allowedExtensions)
     {
-        var result = new List<string>(paths.Count);
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        List<string> result = [with(paths.Count)];
+        HashSet<string> seen = [with(StringComparer.OrdinalIgnoreCase)];
 
         foreach (var rawPath in paths)
         {
@@ -284,7 +286,7 @@ public sealed class AimpPlaylistLauncher : IPlaylistLauncher
         return false;
     }
 
-    private void SchedulePlaybackWhenItemsReady(IAimpPlaylist playlist)
+    private void SchedulePlaybackWhenItemsReady(IAimpPlaylist playlist, string playlistName)
     {
         int attempts = 0;
         var timer = new DispatcherTimer(DispatcherPriority.Normal)
@@ -297,22 +299,33 @@ public sealed class AimpPlaylistLauncher : IPlaylistLauncher
             attempts++;
             try
             {
-                if (playlist.GetItemCount() > 0)
+                int count = playlist.GetItemCount();
+                if (count > 0)
                 {
                     StopPendingPlayTimer();
-                    TryStartPlayback(playlist);
+                    LaunchCompleted?.Invoke(StartPlayback(playlist, playlistName, count));
                     return;
                 }
             }
-            catch
+            catch (Exception ex)
             {
                 StopPendingPlayTimer();
+                LaunchCompleted?.Invoke(new PlaylistLaunchResult(
+                    false,
+                    playlistName,
+                    0,
+                    $"Ошибка при добавлении файлов в плейлист «{playlistName}»: {ex.Message}"));
                 return;
             }
 
             if (attempts >= AsyncPollMaxAttempts)
             {
                 StopPendingPlayTimer();
+                LaunchCompleted?.Invoke(new PlaylistLaunchResult(
+                    false,
+                    playlistName,
+                    0,
+                    $"AIMP не добавил ни одного файла в плейлист «{playlistName}», воспроизведение не запущено."));
             }
         };
 
@@ -329,12 +342,25 @@ public sealed class AimpPlaylistLauncher : IPlaylistLauncher
         }
     }
 
-    private void TryStartPlayback(IAimpPlaylist playlist)
+    private PlaylistLaunchResult StartPlayback(IAimpPlaylist playlist, string playlistName, int trackCount)
+    {
+        string? error = TryStartPlayback(playlist);
+        return error == null
+            ? new PlaylistLaunchResult(true, playlistName, trackCount)
+            : new PlaylistLaunchResult(
+                false,
+                playlistName,
+                trackCount,
+                $"Плейлист «{playlistName}» создан ({trackCount} треков), но воспроизведение не запустилось: {error}");
+    }
+
+    /// <summary>Запускает воспроизведение и возвращает null или описание ошибки.</summary>
+    private string? TryStartPlayback(IAimpPlaylist playlist)
     {
         var playerService = _player.ServicePlayer;
         if (playerService == null)
         {
-            return;
+            return "сервис воспроизведения AIMP недоступен.";
         }
 
         try
@@ -345,7 +371,7 @@ public sealed class AimpPlaylistLauncher : IPlaylistLauncher
                 var playItemRes = playerService.Play(firstItemRes.Result);
                 if (playItemRes.ResultType == ActionResultType.OK)
                 {
-                    return;
+                    return null;
                 }
             }
         }
@@ -356,11 +382,12 @@ public sealed class AimpPlaylistLauncher : IPlaylistLauncher
 
         try
         {
-            playerService.Play(playlist);
+            var playResult = playerService.Play(playlist);
+            return playResult.ResultType == ActionResultType.OK ? null : $"код {playResult.ResultType}.";
         }
-        catch
+        catch (Exception ex)
         {
-            // Не прерываем работу, если воспроизведение не удалось запустить программно.
+            return ex.Message;
         }
     }
 
